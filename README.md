@@ -149,10 +149,9 @@ cd gateway; pip install -r requirements-dev.txt; pytest
 cd backend; pip install -r requirements-dev.txt; pytest
 ```
 
-To run on a real board instead, flash `firmware/build/sensor_node.bin` by
-copying it to the `NOD_F401RE` USB drive (or use STM32CubeProgrammer), then
-point the gateway at the COM port:
-`python -m sensor_gateway.main --port COM5 --mqtt-host localhost`.
+Nothing in this project needs hardware. The firmware and gateway are written
+so the same `sensor_node.bin` and `--port COMx` would work on a physical
+NUCLEO-F401RE. No measurement in this repo was taken that way.
 
 ## Tests and CI
 
@@ -162,10 +161,18 @@ point the gateway at the COM port:
 | `gateway/tests` (pytest) | Python decoder vs the same golden frame, chunking, noise, sequence-gap and reboot detection, MQTT publish behavior | 20 |
 | `backend/tests` (pytest) | alert hysteresis, message validation, API, WebSocket fan-out | 36 |
 | `backend/tests/test_integration.py` | publish to real Mosquitto, then check the WebSocket push, TimescaleDB row and alert | 1 |
-| `tools/renode_smoke.py` | firmware ELF in Renode: CRCs, no sequence gaps, 20 ms board period, set temperature comes back out | 1 |
+| `renode/tests/sensor_node.robot` (Robot Framework, `renode-test`, headless) | exact frame header bytes: seq 0 at 20 ms, consecutive seq on a 20 ms grid, a negative temperature set on the sensor appears in the frame, no skipped sample over 10 s | 4 |
+| `tools/renode_smoke.py` | firmware in Renode over the socket UART, decoded by the gateway's parser: CRCs, no sequence gaps, 20 ms board period, set temperature comes back out | 1 |
 
 `.github/workflows/ci.yml` cross-compiles the firmware, runs all of the above,
-and boots the built ELF in the pinned Renode image.
+and runs the Robot Framework suite with `renode-test` in the pinned Renode
+image. CI has not run yet, because the repo has no remote.
+
+Run the Robot suite locally:
+
+```powershell
+docker run --rm -v "${PWD}:/work" -w /tmp antmicro/renode@sha256:a254ed0e35dda17b7d3d7082cf38bcff8aa7b6e64bf016fca7af6d239edb1880 renode-test /work/renode/tests/sensor_node.robot
+```
 
 UBSan found a real bug while the host tests were being written. Bosch's
 reference compensation code left-shifts negative signed values, which is

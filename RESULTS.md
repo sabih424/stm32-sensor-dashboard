@@ -21,18 +21,18 @@ pipeline", not as numbers from a physical board.
 
 ## Numbers
 
-| Metric | Result | How it was measured |
+| Metric | Result (all measured in Renode emulation) | How it was measured |
 |---|---|---|
-| **Sample rate (board clock)** | **49.999 Hz** (30,000 intervals in 600.007 s of board time). Interval mean 20.0002 ms, min 20 ms, max 21 ms, std-dev 0.015 ms | From the firmware's own `ts_ms` stamp in each frame: (last seq − first seq) / (last ts_ms − first ts_ms). The 1 ms tick limits resolution, so a 21 ms interval is a tick boundary falling between samples, not a missed sample. |
-| Frames per second arriving at the host | 50.00 fps over 599.94 s | `gw_rx_ns` span of the same readings. This is reported separately because Renode's virtual time is not locked to wall-clock time. In earlier development runs it ran about 2× faster than real time. |
-| **p95 end-to-end latency** | **3.02 ms** (p50 2.28 ms, p99 23.98 ms, max 984.7 ms, mean 3.47 ms; n = 30,001) | From the gateway reading the frame's last byte (`gw_rx_ns`) to a WebSocket client receiving the reading. The reading is pushed only after the TimescaleDB commit, so the path covers gateway CRC check → MQTT publish → Mosquitto → backend validation → batch `COPY` + commit → WebSocket. Both timestamps come from the same host clock, because all containers share the WSL2 kernel. **The emulated UART hop is not included**, since it is a TCP socket with no baud-rate delay. |
-| Gateway → DB commit latency | p95 0.53 ms (p50 0.39 ms, p99 21.91 ms) | `ingest_ns − gw_rx_ns`, with `ingest_ns` stamped just before the batch commit. |
-| **Packet loss** | **0 %**: 0 of 30,001 frames (seq 1,869 to 31,869) missing; 0 duplicates | Sequence numbers received at the WebSocket client against the full first-to-last range. Loss at any stage (UART, CRC failure, MQTT QoS 0, DB error, WebSocket) would show as a gap. |
-| CRC / framing errors | 0 CRC errors, 0 bad lengths, 0 bytes skipped | Gateway counters over the run (`/api/status`, before vs after). |
-| Firmware-side drops | 0 | `fw_dropped` field: 0 at the start and the end of the run. |
+| **Sample rate (board clock)** | **49.999 Hz, Renode emulation** (30,000 intervals in 600.007 s of board time). Interval mean 20.0002 ms, min 20 ms, max 21 ms, std-dev 0.015 ms | From the firmware's own `ts_ms` stamp in each frame: (last seq − first seq) / (last ts_ms − first ts_ms). The 1 ms tick limits resolution, so a 21 ms interval is a tick boundary falling between samples, not a missed sample. |
+| Frames per second arriving at the host | 50.00 fps, Renode emulation over 599.94 s | `gw_rx_ns` span of the same readings. This is reported separately because Renode's virtual time is not locked to wall-clock time. In earlier development runs it ran about 2× faster than real time. |
+| **p95 end-to-end latency** | **3.02 ms, Renode emulation** (p50 2.28 ms, p99 23.98 ms, max 984.7 ms, mean 3.47 ms; n = 30,001) | From the gateway reading the frame's last byte (`gw_rx_ns`) to a WebSocket client receiving the reading. The reading is pushed only after the TimescaleDB commit, so the path covers gateway CRC check → MQTT publish → Mosquitto → backend validation → batch `COPY` + commit → WebSocket. Both timestamps come from the same host clock, because all containers share the WSL2 kernel. **The emulated UART hop is not included**, since it is a TCP socket with no baud-rate delay. |
+| Gateway → DB commit latency | p95 0.53 ms, Renode emulation (p50 0.39 ms, p99 21.91 ms) | `ingest_ns − gw_rx_ns`, with `ingest_ns` stamped just before the batch commit. |
+| **Packet loss** | **0 %, Renode emulation**: 0 of 30,001 frames (seq 1,869 to 31,869) missing; 0 duplicates | Sequence numbers received at the WebSocket client against the full first-to-last range. Loss at any stage (UART, CRC failure, MQTT QoS 0, DB error, WebSocket) would show as a gap. |
+| CRC / framing errors | Renode emulation: 0 CRC errors, 0 bad lengths, 0 bytes skipped | Gateway counters over the run (`/api/status`, before vs after). |
+| Firmware-side drops | 0, Renode emulation | `fw_dropped` field: 0 at the start and the end of the run. |
 | Backend rejects | 0 | Messages that failed validation, from the backend counter. |
-| **Current draw** | **Not measured** | Renode does not model power, and there is no physical board. |
-| **Test count** | **75 tests, all passing** | 17 C unit tests (`firmware/test`, ASan + UBSan) + 20 gateway pytest + 36 backend unit pytest + 1 backend integration test (real Mosquitto + TimescaleDB) + 1 Renode smoke test (firmware ELF in the emulator). Run on 2026-12-11. CI is defined in `.github/workflows/ci.yml` but has not run, because the repo has no remote. |
+| **Current draw** | **Not measured** | Renode does not model power, and there is no physical board. No real-hardware figure is claimed anywhere in this repo. |
+| **Test count** | **79 tests, all passing** | 17 C unit tests (`firmware/test`, ASan + UBSan) + 20 gateway pytest + 36 backend unit pytest + 1 backend integration test (real Mosquitto + TimescaleDB) + 4 Robot Framework tests run headless in Renode (`renode/tests/sensor_node.robot`) + 1 Renode socket smoke test (`tools/renode_smoke.py`). Run on 2026-12-11. CI is defined in `.github/workflows/ci.yml` but has not run, because the repo has no remote. |
 
 ### About the latency tail
 
