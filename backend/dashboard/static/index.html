@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor node dashboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4;
+  --surface-1: #ffffff;
+  --border: #e4e4e0;
+  --grid: #ececea;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --series-1: #257de0;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #111111;
+    --surface-1: #191919;
+    --border: #2c2c2c;
+    --grid: #262626;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh; background: var(--page); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 20px 24px 40px;
+}
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.muted { color: var(--text-secondary); }
+.conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
+.dot.ok { background: var(--good); }
+.dot.bad { background: var(--critical); }
+.grid { display: grid; gap: 12px; }
+.tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.tile .label { font-size: 12px; color: var(--text-secondary); }
+.tile .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .value small { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
+.charts { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.chart h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; display: flex; justify-content: space-between; }
+.chart canvas { width: 100%; height: 180px; display: block; }
+.alerts { margin-top: 12px; }
+.alert-row { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; border-top: 1px solid var(--grid); }
+.alert-row:first-of-type { border-top: 0; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 12px; }
+.badge .icon { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; }
+.sev-critical .icon { background: var(--critical); }
+.sev-warning .icon { background: var(--warning); color: #191919; }
+.sev-ok .icon { background: var(--good); }
+.tooltip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 10;
+  font-variant-numeric: tabular-nums; }
+button { font: inherit; font-size: 12px; background: transparent; color: var(--text-secondary); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 6px; border-top: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>BME280 sensor node</h1>
+    <span class="muted" id="device">waiting for data</span>
+    <span class="conn"><span class="dot" id="conn-dot"></span><span id="conn-label">connecting</span></span>
+  </header>
+
+  <section class="grid tiles">
+    <div class="card tile"><div class="label">Temperature</div><div class="value" id="v-temp">-<small>&deg;C</small></div></div>
+    <div class="card tile"><div class="label">Humidity</div><div class="value" id="v-hum">-<small>%RH</small></div></div>
+    <div class="card tile"><div class="label">Pressure</div><div class="value" id="v-press">-<small>hPa</small></div></div>
+    <div class="card tile"><div class="label">Frames / s (host clock)</div><div class="value" id="v-rate">-</div></div>
+    <div class="card tile"><div class="label">CRC errors / link loss</div><div class="value" id="v-link">-</div></div>
+    <div class="card tile"><div class="label">Gateway &rarr; DB commit, p95</div><div class="value" id="v-lag">-<small>ms</small></div></div>
+  </section>
+
+  <section class="grid charts">
+    <div class="card chart"><h2>Temperature <span class="muted">&deg;C, last 60 s</span></h2><canvas id="c-temp"></canvas></div>
+    <div class="card chart"><h2>Humidity <span class="muted">%RH, last 60 s</span></h2><canvas id="c-hum"></canvas></div>
+    <div class="card chart"><h2>Pressure <span class="muted">hPa, last 60 s</span></h2><canvas id="c-press"></canvas></div>
+  </section>
+
+  <section class="grid charts alerts">
+    <div class="card"><h2 style="font-size:13px;margin:0 0 6px">Active alerts</h2><div id="active"></div></div>
+    <div class="card"><h2 style="font-size:13px;margin:0 0 6px">Alert log</h2><div id="log"></div></div>
+    <div class="card"><h2 style="font-size:13px;margin:0 0 6px;display:flex;justify-content:space-between">
+      Latest readings <button id="tbl-toggle">Show table</button></h2>
+      <table id="tbl" hidden><thead><tr><th>seq</th><th>board ms</th><th>&deg;C</th><th>%RH</th><th>hPa</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+  <div class="tooltip" id="tip"></div>
+</div>
+
+<script>
+const WINDOW_MS = 60_000;
+const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+const series = { temp_c: [], humidity_pct: [], pressure_hpa: [] };
+let rules = [];
+// One device per page: ?device=<name>, otherwise the first gateway that reports.
+let device = new URLSearchParams(location.search).get('device');
+const lags = [];
+const recent = [];
+const arrivals = [];
+
+function fmt(v, d) { return v == null ? '-' : v.toFixed(d); }
+
+class LineChart {
+  constructor(canvas, key, unit, decimals) {
+    Object.assign(this, { canvas, key, unit, decimals, hoverX: null });
+    canvas.addEventListener('mousemove', e => { this.hoverX = e.offsetX; this.hoverEvent = e; });
+    canvas.addEventListener('mouseleave', () => { this.hoverX = null; tip.style.display = 'none'; });
+  }
+  draw(now) {
+    const c = this.canvas, dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    if (c.width !== W * dpr) { c.width = W * dpr; c.height = H * dpr; }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const pts = series[this.key].filter(p => p.t >= now - WINDOW_MS);
+    const pad = { l: 44, r: 8, t: 6, b: 18 };
+    const thresholds = rules.filter(r => r.metric === this.key).map(r => r.threshold);
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); }
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    // Keep a threshold in view only when the data is near it.
+    for (const th of thresholds) if (Math.abs(th - (lo + hi) / 2) < Math.max(5, (hi - lo) * 2)) { lo = Math.min(lo, th); hi = Math.max(hi, th); }
+    const span = Math.max(hi - lo, Math.pow(10, -this.decimals) * 10);
+    lo -= span * 0.1; hi += span * 0.1;
+    const x = t => pad.l + (t - (now - WINDOW_MS)) / WINDOW_MS * (W - pad.l - pad.r);
+    const y = v => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+
+    g.font = '11px system-ui, sans-serif';
+    g.fillStyle = css('--text-secondary'); g.strokeStyle = css('--grid'); g.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) {
+      const v = lo + (hi - lo) * i / 3, yy = Math.round(y(v)) + 0.5;
+      g.beginPath(); g.moveTo(pad.l, yy); g.lineTo(W - pad.r, yy); g.stroke();
+      g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(v.toFixed(this.decimals), pad.l - 6, yy);
+    }
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    for (const s of [60, 40, 20, 0]) g.fillText(s ? `-${s}s` : 'now', x(now - s * 1000), H - 4);
+
+    for (const th of thresholds) {
+      if (th < lo || th > hi) continue;
+      g.save(); g.strokeStyle = css('--critical'); g.setLineDash([4, 4]); g.lineWidth = 1;
+      const yy = Math.round(y(th)) + 0.5;
+      g.beginPath(); g.moveTo(pad.l, yy); g.lineTo(W - pad.r, yy); g.stroke(); g.restore();
+      g.fillStyle = css('--text-secondary'); g.textAlign = 'left'; g.fillText(`limit ${th}`, pad.l + 4, yy - 4);
+    }
+
+    if (pts.length) {
+      g.strokeStyle = css('--series-1'); g.lineWidth = 2; g.lineJoin = 'round';
+      g.beginPath();
+      pts.forEach((p, i) => i ? g.lineTo(x(p.t), y(p.v)) : g.moveTo(x(p.t), y(p.v)));
+      g.stroke();
+    }
+
+    if (this.hoverX != null && pts.length) {
+      const t = (now - WINDOW_MS) + (this.hoverX - pad.l) / (W - pad.l - pad.r) * WINDOW_MS;
+      let best = pts[0];
+      for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+      const bx = x(best.t), by = y(best.v);
+      g.strokeStyle = css('--text-secondary'); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(Math.round(bx) + 0.5, pad.t); g.lineTo(Math.round(bx) + 0.5, H - pad.b); g.stroke();
+      g.fillStyle = css('--series-1'); g.strokeStyle = css('--surface-1'); g.lineWidth = 2;
+      g.beginPath(); g.arc(bx, by, 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      const e = this.hoverEvent;
+      tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 28) + 'px';
+      tip.textContent = `${best.v.toFixed(this.decimals)} ${this.unit} · ${((now - best.t) / 1000).toFixed(1)} s ago`;
+    }
+  }
+}
+
+const tip = document.getElementById('tip');
+const charts = [
+  new LineChart(document.getElementById('c-temp'), 'temp_c', '°C', 2),
+  new LineChart(document.getElementById('c-hum'), 'humidity_pct', '%RH', 2),
+  new LineChart(document.getElementById('c-press'), 'pressure_hpa', 'hPa', 2),
+];
+
+function pct(arr, q) {
+  if (!arr.length) return null;
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.ceil(q * s.length) - 1)];
+}
+
+function onReadings(items) {
+  if (!device && items.length) device = items[0].device;
+  items = items.filter(m => m.device === device);
+  if (!items.length) return;
+  const now = Date.now();
+  for (const m of items) {
+    const t = m.gw_rx_ns / 1e6;
+    for (const k of Object.keys(series)) series[k].push({ t, v: m[k] });
+    lags.push((m.ingest_ns - m.gw_rx_ns) / 1e6);
+    arrivals.push(now);
+    recent.unshift(m);
+  }
+  for (const k of Object.keys(series)) {
+    const s = series[k];
+    const cut = s.findIndex(p => p.t >= s[s.length - 1].t - WINDOW_MS - 1000);
+    if (cut > 0) s.splice(0, cut);
+  }
+  lags.splice(0, Math.max(0, lags.length - 1000));
+  recent.length = Math.min(recent.length, 20);
+  const last = items[items.length - 1];
+  document.getElementById('device').textContent = `${last.device} · seq ${last.seq} · firmware dropped ${last.fw_dropped}`;
+  document.getElementById('v-temp').innerHTML = `${fmt(last.temp_c, 2)}<small>&deg;C</small>`;
+  document.getElementById('v-hum').innerHTML = `${fmt(last.humidity_pct, 2)}<small>%RH</small>`;
+  document.getElementById('v-press').innerHTML = `${fmt(last.pressure_hpa, 2)}<small>hPa</small>`;
+  document.getElementById('v-lag').innerHTML = `${fmt(pct(lags, 0.95), 1)}<small>ms</small>`;
+  const tb = document.querySelector('#tbl tbody');
+  if (!document.getElementById('tbl').hidden) {
+    tb.innerHTML = recent.map(m => `<tr><td>${m.seq}</td><td>${m.ts_ms}</td><td>${m.temp_c.toFixed(2)}</td><td>${m.humidity_pct.toFixed(2)}</td><td>${m.pressure_hpa.toFixed(2)}</td></tr>`).join('');
+  }
+}
+
+function badge(sev, text) {
+  const icon = sev === 'critical' ? '!' : sev === 'warning' ? '!' : '✓';
+  return `<span class="badge sev-${sev}"><span class="icon">${icon}</span>${text}</span>`;
+}
+
+function alertRow(a) {
+  const when = new Date((a.time ?? Date.now() / 1000) * 1000).toLocaleTimeString();
+  const sev = a.state === 'cleared' ? 'ok' : a.severity;
+  const label = a.state === 'cleared' ? 'Cleared' : a.severity === 'critical' ? 'Critical' : 'Warning';
+  return `<div class="alert-row">${badge(sev, label)}<span>${a.rule}</span><span class="muted">value ${a.value.toFixed(2)} · ${when}</span></div>`;
+}
+
+async function refreshStatus() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    rules = s.rules.map(r => { const [metric, op, th] = r.split(' '); return { metric, op, threshold: parseFloat(th) }; });
+    if (!device) device = Object.keys(s.gateways)[0] || null;
+    const gw = s.gateways[device];
+    if (gw) document.getElementById('v-link').textContent = `${gw.crc_errors} / ${gw.seq_lost}`;
+    const mine = s.active_alerts.filter(a => a.device === device);
+    document.getElementById('active').innerHTML = mine.length
+      ? mine.map(a => `<div class="alert-row">${badge(a.severity, a.severity === 'critical' ? 'Critical' : 'Warning')}<span>${a.rule}</span><span class="muted">${a.device}</span></div>`).join('')
+      : `<div class="alert-row">${badge('ok', 'All clear')}</div>`;
+    const now = Date.now();
+    while (arrivals.length && arrivals[0] < now - 5000) arrivals.shift();
+    document.getElementById('v-rate').textContent = (arrivals.length / 5).toFixed(1);
+  } catch (e) { /* backend restarting */ }
+}
+
+async function refreshAlertLog() {
+  try {
+    const rows = (await (await fetch('/api/alerts?limit=50')).json()).filter(a => a.device === device).slice(0, 8);
+    document.getElementById('log').innerHTML = rows.length ? rows.map(alertRow).join('') : '<div class="muted">No alerts yet</div>';
+  } catch (e) {}
+}
+
+async function loadHistory() {
+  try {
+    if (!device) { const s = await (await fetch('/api/status')).json(); device = Object.keys(s.gateways)[0] || null; }
+    if (!device) return;
+    const rows = await (await fetch(`/api/history?minutes=1&device=${encodeURIComponent(device)}`)).json();
+    for (const r of rows) for (const k of Object.keys(series)) series[k].push({ t: r.t * 1000, v: r[k] });
+  } catch (e) {}
+}
+
+function connect() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const dot = document.getElementById('conn-dot'), label = document.getElementById('conn-label');
+  ws.onopen = () => { dot.className = 'dot ok'; label.textContent = 'live'; };
+  ws.onclose = () => { dot.className = 'dot bad'; label.textContent = 'reconnecting'; setTimeout(connect, 1000); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'readings') onReadings(m.items);
+    else if (m.type === 'alert') { refreshStatus(); refreshAlertLog(); }
+  };
+}
+
+document.getElementById('tbl-toggle').onclick = e => {
+  const t = document.getElementById('tbl'); t.hidden = !t.hidden;
+  e.target.textContent = t.hidden ? 'Show table' : 'Hide table';
+};
+
+function frame() {
+  // Plot against the newest reading's gateway timestamp, so the x-axis uses
+  // the same clock as the data and browser/host clock skew does not matter.
+  const newest = series.temp_c.length ? series.temp_c[series.temp_c.length - 1].t : Date.now();
+  charts.forEach(c => c.draw(newest));
+  requestAnimationFrame(frame);
+}
+
+loadHistory().then(() => { connect(); refreshStatus(); refreshAlertLog(); frame(); });
+setInterval(refreshStatus, 1000);
+setInterval(refreshAlertLog, 5000);
+</script>
+</body>
+</html>
