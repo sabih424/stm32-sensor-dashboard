@@ -1,0 +1,75 @@
+# Full virtual pipeline:
+#   firmware (build) -> renode (STM32F401 + BME280) -> gateway -> mosquitto
+#   -> dashboard (FastAPI) -> timescaledb
+# Usage: docker compose up --build      then open http://localhost:8000
+name: sensor-dashboard
+
+services:
+  firmware:
+    build: { context: docker, dockerfile: firmware.Dockerfile }
+    volumes: ["./firmware:/src"]
+    command:
+      - sh
+      - -c
+      - cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build
+
+  renode:
+    # Renode nightly (2026-05-06), pinned: it has the STM32F1_I2C model used
+    # for I2C1 (the 1.16.1 release does not).
+    image: antmicro/renode@sha256:a254ed0e35dda17b7d3d7082cf38bcff8aa7b6e64bf016fca7af6d239edb1880
+    depends_on:
+      firmware: { condition: service_completed_successfully }
+    volumes: ["./renode:/work/renode:ro", "./firmware/build:/work/firmware/build:ro"]
+    command: renode --disable-xwt --plain --robot-server-port 9999 /work/renode/sensor_node.resc -e start
+    ports: ["127.0.0.1:9999:9999"]   # Renode robot server (XML-RPC), used by tools/scenario.py
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    volumes: ["./docker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+    ports: ["127.0.0.1:1883:1883"]
+
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sensors
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sensors"]
+      interval: 2s
+      retries: 30
+    # No host port: use `docker compose exec timescaledb psql -U postgres sensors`.
+
+  gateway:
+    build: ./gateway
+    depends_on: [renode, mosquitto]
+    environment:
+      GW_PORT: socket://renode:3456
+      GW_DEVICE: nucleo-f401re-renode
+      MQTT_HOST: mosquitto
+
+  dashboard:
+    build: ./backend
+    depends_on:
+      timescaledb: { condition: service_healthy }
+      mosquitto: { condition: service_started }
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@timescaledb/sensors
+      MQTT_HOST: mosquitto
+    ports: ["127.0.0.1:8000:8000"]
+
+  # Moves the emulated sensor's temperature and humidity over time and pushes
+  # temperature past the 30 C alert limit once a cycle.  Optional:
+  #   docker compose --profile demo up
+  scenario:
+    profiles: ["demo"]
+    build: ./tools
+    depends_on: [renode]
+    command: python scenario.py --renode http://renode:9999
+
+  # Measurement run used for RESULTS.md:
+  #   docker compose run --rm measure --seconds 600
+  measure:
+    profiles: ["measure"]
+    build: ./tools
+    volumes: ["./results:/results"]
+    entrypoint: ["python", "measure.py", "--url", "ws://dashboard:8000/ws", "--api", "http://dashboard:8000", "--out", "/results"]

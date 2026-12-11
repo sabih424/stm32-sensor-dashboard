@@ -13,5 +13,9 @@ connector Connect sysbus.usart2 vcp
 
 i2c1.bme280 Temperature 22.5
 i2c1.bme280 Humidity 45
-# Renode's BME280 model takes pressure in kPa.
-i2c1.bme280 Pressure 101.325
+# Renode's BME280 model uses placeholder calibration constants and its
+# pressure input is not in physical units: at 22.5 C an input of 148.6 makes
+# the firmware report about 1013 hPa. Pressure in the emulator is therefore
+# only a stand-in; the pressure maths is checked against the Bosch datasheet
+# example in firmware/test instead.
+i2c1.bme280 Pressure 148.6
