@@ -1,0 +1,17 @@
+:name: sensor-node
+:description: STM32F401 + BME280, USART2 exposed as a TCP socket on port 3456
+
+using sysbus
+mach create "nucleo"
+machine LoadPlatformDescription @/work/renode/nucleo_f401re.repl
+sysbus LoadELF @/work/firmware/build/sensor_node.elf
+
+# USART2 is the Nucleo's ST-LINK virtual COM port; here it becomes a TCP
+# server the gateway connects to (pyserial URL socket://renode:3456).
+emulation CreateServerSocketTerminal 3456 "vcp" false
+connector Connect sysbus.usart2 vcp
+
+i2c1.bme280 Temperature 22.5
+i2c1.bme280 Humidity 45
+# Renode's BME280 model takes pressure in kPa.
+i2c1.bme280 Pressure 101.325
