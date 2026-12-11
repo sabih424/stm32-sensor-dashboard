@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  RENODE_IMAGE: antmicro/renode@sha256:a254ed0e35dda17b7d3d7082cf38bcff8aa7b6e64bf016fca7af6d239edb1880
+
+jobs:
+  firmware:
+    name: Firmware build + C unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi cmake ninja-build
+      - name: Cross-compile for STM32F401 (arm-none-eabi-gcc)
+        run: |
+          cmake -S firmware -B firmware/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build firmware/build
+      - name: Host unit tests (ASan + UBSan)
+        run: |
+          cmake -S firmware/test -B build-test -G Ninja
+          cmake --build build-test
+          ctest --test-dir build-test --output-on-failure -V
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sensor_node
+          path: |
+            firmware/build/sensor_node.elf
+            firmware/build/sensor_node.bin
+            firmware/build/sensor_node.map
+
+  python:
+    name: Gateway + backend unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Gateway tests
+        working-directory: gateway
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -v
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -v
+
+  integration:
+    name: Firmware in Renode + stack integration
+    runs-on: ubuntu-24.04
+    needs: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: sensor_node, path: firmware/build }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Run firmware in Renode and check its frames
+        run: |
+          docker run -d --name renode -p 3456:3456 -p 9999:9999 \
+            -v "$PWD/renode:/work/renode:ro" -v "$PWD/firmware/build:/work/firmware/build:ro" \
+            "$RENODE_IMAGE" renode --disable-xwt --plain --robot-server-port 9999 /work/renode/sensor_node.resc -e start
+          python tools/renode_smoke.py --uart localhost:3456 --renode http://localhost:9999
+      - name: Renode log
+        if: failure()
+        run: docker logs renode | tail -100
+      - name: Backend against real Mosquitto + TimescaleDB
+        run: |
+          docker compose up -d --build --wait mosquitto timescaledb dashboard
+          pip install -r backend/requirements-dev.txt
+          for i in $(seq 30); do curl -sf localhost:8000/healthz && break; sleep 1; done
+          cd backend && DASHBOARD_URL=http://localhost:8000 MQTT_HOST=localhost pytest -v -m integration
+      - name: Compose logs
+        if: failure()
+        run: docker compose logs --tail 100
