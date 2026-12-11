@@ -1,0 +1,50 @@
+{
+  "measured_at_utc": "2026-12-11T18:58:08+00:00",
+  "wall_seconds": 600.0,
+  "device": "nucleo-f401re-renode",
+  "frames_received": 30001,
+  "duplicates": 0,
+  "seq_first": 1869,
+  "seq_last": 31869,
+  "frames_expected": 30001,
+  "frames_lost": 0,
+  "loss_pct": 0.0,
+  "fw_dropped_start": 0,
+  "fw_dropped_end": 0,
+  "board_clock_seconds": 600.007,
+  "sample_rate_board_hz": 49.99941667347215,
+  "sample_interval_ms": {
+    "mean": 20.000233333333334,
+    "min": 20,
+    "max": 21,
+    "stdev": 0.015273470099780497
+  },
+  "host_clock_seconds": 599.940145524,
+  "throughput_host_fps": 50.00498837062719,
+  "latency_e2e_ms": {
+    "n": 30001,
+    "p50": 2.281549,
+    "p95": 3.018707,
+    "p99": 23.980892,
+    "max": 984.708811,
+    "mean": 3.4746046730108997
+  },
+  "latency_gateway_to_db_commit_ms": {
+    "n": 30001,
+    "p50": 0.393579,
+    "p95": 0.526324,
+    "p99": 21.912321,
+    "max": 981.809133,
+    "mean": 1.5355429859671346
+  },
+  "other_device_rows_excluded": 2,
+  "gateway_counters_delta": {
+    "frames_ok": 29929,
+    "crc_errors": 0,
+    "len_errors": 0,
+    "seq_lost": 0,
+    "bytes_skipped": 0
+  },
+  "backend_rejected_delta": 0,
+  "recomputed_from_raw": "readings-20261211T185808Z.jsonl"
+}
