@@ -23,6 +23,7 @@ import json
 import statistics
 import time
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,6 +57,15 @@ async def collect(url: str, seconds: float) -> list[dict]:
                     "ingest_ns": m["ingest_ns"], "recv_ns": recv_ns,
                 })
     return rows
+
+
+def only_device(rows: list[dict], device: str | None) -> tuple[str, list[dict], int]:
+    """Keep one device's readings (default: the one with the most readings)."""
+    if not rows:
+        raise SystemExit("no readings received; is the stack running?")
+    device = device or Counter(r["device"] for r in rows).most_common(1)[0][0]
+    kept = [r for r in rows if r["device"] == device]
+    return device, kept, len(rows) - len(kept)
 
 
 def summarize(rows: list[dict], wall_s: float) -> dict:
@@ -111,7 +121,27 @@ def main() -> None:
     ap.add_argument("--api", default="http://localhost:8000")
     ap.add_argument("--seconds", type=float, default=600)
     ap.add_argument("--out", default="results")
+    ap.add_argument("--device", help="device to measure (default: the one with most readings)")
+    ap.add_argument("--from-raw", help="recompute the summary from a saved readings-*.jsonl; "
+                    "gateway counters are copied from the matching measurement-*.json")
     args = ap.parse_args()
+
+    if args.from_raw:
+        raw = Path(args.from_raw)
+        rows = [json.loads(line) for line in raw.read_text().splitlines() if line.strip()]
+        stamp = raw.stem.removeprefix("readings-")
+        orig_path = raw.parent.parent / f"measurement-{stamp}.json"
+        orig = json.loads(orig_path.read_text())
+        device, rows, excluded = only_device(rows, args.device)
+        summary = summarize(rows, orig["wall_seconds"])
+        summary["measured_at_utc"] = orig["measured_at_utc"]
+        summary["other_device_rows_excluded"] = excluded
+        for k in ("gateway_counters_delta", "backend_rejected_delta"):
+            summary[k] = orig[k]
+        summary["recomputed_from_raw"] = raw.name
+        orig_path.write_text(json.dumps(summary, indent=2))
+        print(json.dumps(summary, indent=2))
+        return
 
     before = fetch_json(f"{args.api}/api/status")
     t0 = time.monotonic()
@@ -119,9 +149,12 @@ def main() -> None:
     wall = time.monotonic() - t0
     after = fetch_json(f"{args.api}/api/status")
 
+    raw_rows = rows
+    device, rows, excluded = only_device(rows, args.device)
     summary = summarize(rows, wall)
-    gw_b = next(iter(before["gateways"].values()), {})
-    gw_a = next(iter(after["gateways"].values()), {})
+    summary["other_device_rows_excluded"] = excluded
+    gw_b = before["gateways"].get(device, {})
+    gw_a = after["gateways"].get(device, {})
     summary["gateway_counters_delta"] = {k: gw_a.get(k, 0) - gw_b.get(k, 0)
                                          for k in ("frames_ok", "crc_errors", "len_errors", "seq_lost", "bytes_skipped")}
     summary["backend_rejected_delta"] = after["rejected"] - before["rejected"]
@@ -131,7 +164,7 @@ def main() -> None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (out / f"measurement-{stamp}.json").write_text(json.dumps(summary, indent=2))
     with open(out / "raw" / f"readings-{stamp}.jsonl", "w") as f:
-        for r in rows:
+        for r in raw_rows:
             f.write(json.dumps(r) + "\n")
     print(json.dumps(summary, indent=2))
 
