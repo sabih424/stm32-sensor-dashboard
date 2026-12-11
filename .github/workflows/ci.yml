@@ -53,7 +53,7 @@ jobs:
           pytest -v
 
   integration:
-    name: Firmware in Renode + stack integration
+    name: Renode (Robot Framework) + stack integration
     runs-on: ubuntu-24.04
     needs: firmware
     steps:
@@ -62,7 +62,17 @@ jobs:
         with: { name: sensor_node, path: firmware/build }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: Run firmware in Renode and check its frames
+      - name: Robot Framework tests in Renode (headless)
+        run: |
+          mkdir -p robot-results
+          docker run --rm -v "$PWD:/work" -w /work/robot-results "$RENODE_IMAGE" \
+            renode-test /work/renode/tests/sensor_node.robot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robot-results
+          path: robot-results
+      - name: Firmware in Renode over the socket UART, decoded by the gateway's parser
         run: |
           docker run -d --name renode -p 3456:3456 -p 9999:9999 \
             -v "$PWD/renode:/work/renode:ro" -v "$PWD/firmware/build:/work/firmware/build:ro" \
