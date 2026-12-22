@@ -36,21 +36,37 @@ def main() -> int:
     ap.add_argument("--renode", default="http://localhost:9999")
     args = ap.parse_args()
 
+    dec = FrameDecoder()
     host, port = args.uart.rsplit(":", 1)
     deadline = time.monotonic() + 120
+    # Docker's port proxy accepts connections before Renode is listening, so the
+    # board counts as up only once its UART has sent something.
     while True:
+        sock = None
         try:
             sock = socket.create_connection((host, int(port)), timeout=1)
+            data = sock.recv(4096)
+            if not data:
+                raise ConnectionError("UART socket closed before sending data")
+            dec.feed(data)
+            break
+        except OSError:
+            if sock:
+                sock.close()
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
+    sock.settimeout(0.5)
+
+    renode = xmlrpc.client.ServerProxy(args.renode)
+    while True:
+        try:
+            renode.run_keyword("ExecuteCommand", ["i2c1.bme280 Temperature 27.25"])
             break
         except OSError:
             if time.monotonic() > deadline:
                 raise
             time.sleep(1)
-    sock.settimeout(0.5)
-    renode = xmlrpc.client.ServerProxy(args.renode)
-
-    dec = FrameDecoder()
-    renode.run_keyword("ExecuteCommand", ["i2c1.bme280 Temperature 27.25"])
     renode.run_keyword("ExecuteCommand", ["i2c1.bme280 Humidity 61.5"])
     read_frames(sock, dec, 2)  # let the new value propagate
     frames = read_frames(sock, dec, 5)
