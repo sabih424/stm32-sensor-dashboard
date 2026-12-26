@@ -78,3 +78,9 @@ def test_frame_split_across_reads(gateway):
     assert gateway.client.published == []
     gateway.handle_chunk(f[10:], rx_ns=2)
     assert gateway.client.published[0][1]["gw_rx_ns"] == 2
+
+
+def test_wrong_size_reading_is_counted_and_skipped(gateway):
+    gateway.handle_chunk(encode_frame(PKT_TYPE_READING, 0, 0, b"\x01") + frame(1), rx_ns=0)
+    assert [m["seq"] for _, m in gateway.client.published] == [1]
+    assert gateway.stats()["bad_payload"] == 1
