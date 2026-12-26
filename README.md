@@ -215,3 +215,9 @@ tools/           scenario driver, measurement tool, Renode smoke test
 docker/          firmware build image, Mosquitto config
 results/         measurement summaries (raw per-reading logs are git-ignored)
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE). The BME280 compensation math in
+`firmware/src/bme280.c` follows Bosch's datasheet code and isn't mine to
+license.
