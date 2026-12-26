@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   RENODE_IMAGE: antmicro/renode@sha256:a254ed0e35dda17b7d3d7082cf38bcff8aa7b6e64bf016fca7af6d239edb1880
 
