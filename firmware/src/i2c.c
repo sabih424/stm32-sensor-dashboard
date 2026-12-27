@@ -177,6 +177,16 @@ static void blk_cb(bool ok, void *ctx)
     blk_state = ok ? 1 : -1;
 }
 
+/* Give up on a stuck transaction. Without this it stays armed, and a late
+ * interrupt would write through rbuf after the caller has returned. */
+static void abort_transfer(void)
+{
+    I2C1->CR2 &= ~(I2C_CR2_ITBUFEN | I2C_CR2_ITEVTEN | I2C_CR2_ITERREN);
+    xfer.cb = 0;
+    xfer.phase = ST_IDLE;
+    i2c1_init(); /* software reset clears the peripheral's own state */
+}
+
 static bool wait_blocking(void)
 {
     for (uint32_t spin = 0; spin < 2000000u; spin++) {
@@ -184,6 +194,7 @@ static bool wait_blocking(void)
             return blk_state > 0;
         }
     }
+    abort_transfer();
     return false;
 }
 

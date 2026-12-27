@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import math
+import re
 from datetime import datetime, timezone
 
 REQUIRED = {
@@ -25,6 +25,11 @@ LIMITS = {
     "humidity_pct": (0.0, 100.0),
 }
 
+# What the database columns hold (BIGINT and INTEGER in schema.sql).
+MAX_COUNTER = {"seq": 2**63 - 1, "ts_ms": 2**63 - 1, "gw_rx_ns": 2**63 - 1, "fw_dropped": 2**31 - 1}
+
+DEVICE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
 ROW_COLUMNS = (
     "time", "device", "seq", "board_ts_ms", "temp_c", "pressure_hpa",
     "humidity_pct", "fw_dropped", "gw_rx_ns", "ingest_ns",
@@ -38,7 +43,7 @@ class InvalidMessage(ValueError):
 def parse_message(payload: bytes | str) -> dict:
     try:
         msg = json.loads(payload)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise InvalidMessage(f"not JSON: {exc}") from exc
     if not isinstance(msg, dict):
         raise InvalidMessage("message must be a JSON object")
@@ -49,12 +54,29 @@ def parse_message(payload: bytes | str) -> dict:
         if isinstance(val, bool) or not isinstance(val, typ):
             raise InvalidMessage(f"field {key!r} has wrong type {type(val).__name__}")
     for key, (lo, hi) in LIMITS.items():
-        val = float(msg[key])
-        if not math.isfinite(val) or not lo <= val <= hi:
-            raise InvalidMessage(f"{key}={val} outside sensor range [{lo}, {hi}]")
-    if msg["seq"] < 0 or msg["ts_ms"] < 0 or msg["fw_dropped"] < 0:
-        raise InvalidMessage("counters must be non-negative")
+        if not lo <= msg[key] <= hi:  # false for NaN too
+            raise InvalidMessage(f"{key}={msg[key]!r:.40} outside sensor range [{lo}, {hi}]")
+    for key, hi in MAX_COUNTER.items():
+        if not 0 <= msg[key] <= hi:
+            raise InvalidMessage(f"{key} outside [0, {hi}]")
+    if not DEVICE_NAME.fullmatch(msg["device"]):
+        raise InvalidMessage("device name must be 1-64 letters, digits, dots, dashes or underscores")
     return {k: msg[k] for k in REQUIRED}
+
+
+def parse_status(device: str, payload: bytes | str) -> dict:
+    """Gateway counters: a small, flat JSON object."""
+    if not DEVICE_NAME.fullmatch(device):
+        raise InvalidMessage("bad device name")
+    if len(payload) > 4096:
+        raise InvalidMessage("status message too long")
+    try:
+        msg = json.loads(payload)
+    except (ValueError, RecursionError) as exc:
+        raise InvalidMessage(f"not JSON: {exc}") from exc
+    if not isinstance(msg, dict) or any(isinstance(v, (dict, list)) for v in msg.values()):
+        raise InvalidMessage("status must be a flat JSON object")
+    return msg
 
 
 def to_row(msg: dict, ingest_ns: int) -> tuple:

@@ -14,6 +14,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import aiomqtt
 import asyncpg
@@ -21,12 +22,13 @@ from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from .alerts import AlertEngine, rules_from_json
-from .ingest import ROW_COLUMNS, InvalidMessage, parse_message, to_row
+from .ingest import ROW_COLUMNS, InvalidMessage, parse_message, parse_status, to_row
 
 log = logging.getLogger("dashboard")
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 MAX_BATCH = 500
+MAX_GATEWAYS = 100
 
 
 class Hub:
@@ -82,8 +84,11 @@ async def mqtt_loop(state: State, host: str, port: int) -> None:
                 async for message in client.messages:
                     topic = str(message.topic)
                     if topic.endswith("/status"):
-                        with contextlib.suppress(ValueError):
-                            state.gateway_status[topic.split("/")[1]] = json.loads(message.payload)
+                        device = topic.split("/")[1]
+                        with contextlib.suppress(InvalidMessage):
+                            status = parse_status(device, message.payload)
+                            if device in state.gateway_status or len(state.gateway_status) < MAX_GATEWAYS:
+                                state.gateway_status[device] = status
                         continue
                     try:
                         msg = parse_message(message.payload)
@@ -195,6 +200,11 @@ def create_app(start_background: bool = True) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
+        # Browsers let any page open a WebSocket here, so accept only our own.
+        origin = websocket.headers.get("origin")
+        if origin and urlsplit(origin).netloc != websocket.headers.get("host"):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         state.hub.clients.add(websocket)
         try:

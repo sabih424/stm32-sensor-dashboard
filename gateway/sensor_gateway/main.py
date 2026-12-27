@@ -51,6 +51,7 @@ class Gateway:
         self.seq = SequenceTracker()
         self.published = 0
         self.unknown_type = 0
+        self.bad_payload = 0
         self.running = True
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"gateway-{device}")
         self.client.connect_async(mqtt_host, mqtt_port, keepalive=30)
@@ -67,6 +68,7 @@ class Gateway:
             "seq_resets": self.seq.resets,
             "published": self.published,
             "unknown_type": self.unknown_type,
+            "bad_payload": self.bad_payload,
             "time_ns": time.time_ns(),
         }
 
@@ -78,7 +80,13 @@ class Gateway:
             if frame.type != PKT_TYPE_READING:
                 self.unknown_type += 1
                 continue
-            msg = reading_message(self.device, frame, decode_reading(frame.payload), rx_ns)
+            try:
+                reading = decode_reading(frame.payload)
+            except ValueError as exc:
+                self.bad_payload += 1
+                log.warning("bad reading in frame %d: %s", frame.seq, exc)
+                continue
+            msg = reading_message(self.device, frame, reading, rx_ns)
             self.client.publish(f"sensors/{self.device}/reading", json.dumps(msg), qos=0)
             self.published += 1
 

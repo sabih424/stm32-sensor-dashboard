@@ -158,8 +158,8 @@ NUCLEO-F401RE. No measurement in this repo was taken that way.
 | Suite | What it covers | Count |
 |---|---|---|
 | `firmware/test` (C, host gcc, ASan + UBSan) | CRC check value, golden frame, streaming decoder resync, every single-bit flip rejected, BME280 compensation against the Bosch datasheet example | 17 |
-| `gateway/tests` (pytest) | Python decoder vs the same golden frame, chunking, noise, sequence-gap and reboot detection, MQTT publish behavior | 20 |
-| `backend/tests` (pytest) | alert hysteresis, message validation, API, WebSocket fan-out | 36 |
+| `gateway/tests` (pytest) | Python decoder vs the same golden frame, chunking, noise, sequence-gap and reboot detection, MQTT publish behavior | 21 |
+| `backend/tests` (pytest) | alert hysteresis, message validation, API, WebSocket fan-out | 58 |
 | `backend/tests/test_integration.py` | publish to real Mosquitto, then check the WebSocket push, TimescaleDB row and alert | 1 |
 | `renode/tests/sensor_node.robot` (Robot Framework, `renode-test`, headless) | exact frame header bytes: seq 0 at 20 ms, consecutive seq on a 20 ms grid, a negative temperature set on the sensor appears in the frame, no skipped sample over 10 s | 4 |
 | `tools/renode_smoke.py` | firmware in Renode over the socket UART, decoded by the gateway's parser: CRCs, no sequence gaps, 20 ms board period, set temperature comes back out | 1 |

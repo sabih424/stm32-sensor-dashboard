@@ -234,11 +234,15 @@ function badge(sev, text) {
   return `<span class="badge sev-${sev}"><span class="icon">${icon}</span>${text}</span>`;
 }
 
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
 function alertRow(a) {
   const when = new Date((a.time ?? Date.now() / 1000) * 1000).toLocaleTimeString();
   const sev = a.state === 'cleared' ? 'ok' : a.severity;
   const label = a.state === 'cleared' ? 'Cleared' : a.severity === 'critical' ? 'Critical' : 'Warning';
-  return `<div class="alert-row">${badge(sev, label)}<span>${a.rule}</span><span class="muted">value ${a.value.toFixed(2)} · ${when}</span></div>`;
+  return `<div class="alert-row">${badge(sev, label)}<span>${esc(a.rule)}</span><span class="muted">value ${a.value.toFixed(2)} · ${when}</span></div>`;
 }
 
 async function refreshStatus() {
@@ -250,7 +254,7 @@ async function refreshStatus() {
     if (gw) document.getElementById('v-link').textContent = `${gw.crc_errors} / ${gw.seq_lost}`;
     const mine = s.active_alerts.filter(a => a.device === device);
     document.getElementById('active').innerHTML = mine.length
-      ? mine.map(a => `<div class="alert-row">${badge(a.severity, a.severity === 'critical' ? 'Critical' : 'Warning')}<span>${a.rule}</span><span class="muted">${a.device}</span></div>`).join('')
+      ? mine.map(a => `<div class="alert-row">${badge(a.severity, a.severity === 'critical' ? 'Critical' : 'Warning')}<span>${esc(a.rule)}</span><span class="muted">${esc(a.device)}</span></div>`).join('')
       : `<div class="alert-row">${badge('ok', 'All clear')}</div>`;
     const now = Date.now();
     while (arrivals.length && arrivals[0] < now - 5000) arrivals.shift();
