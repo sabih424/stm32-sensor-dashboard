@@ -32,7 +32,7 @@ pipeline", not as numbers from a physical board.
 | Firmware-side drops | 0, Renode emulation | `fw_dropped` field: 0 at the start and the end of the run. |
 | Backend rejects | 0 | Messages that failed validation, from the backend counter. |
 | **Current draw** | **Not measured** | Renode does not model power, and there is no physical board. No real-hardware figure is claimed anywhere in this repo. |
-| **Test count** | **79 tests, all passing** | 17 C unit tests (`firmware/test`, ASan + UBSan) + 20 gateway pytest + 36 backend unit pytest + 1 backend integration test (real Mosquitto + TimescaleDB) + 4 Robot Framework tests run headless in Renode (`renode/tests/sensor_node.robot`) + 1 Renode socket smoke test (`tools/renode_smoke.py`). Run on 2026-12-11. All 79 also passed in GitHub Actions on 2026-12-22 (`.github/workflows/ci.yml`). |
+| **Test count** | **79 tests, all passing** | 17 C unit tests (`firmware/test`, ASan + UBSan) + 20 gateway pytest + 36 backend unit pytest + 1 backend integration test (real Mosquitto + TimescaleDB) + 4 Robot Framework tests run headless in Renode (`renode/tests/sensor_node.robot`) + 1 Renode socket smoke test (`tools/renode_smoke.py`). Run on 2026-12-11. All 79 also passed in GitHub Actions on 2026-12-22 (`.github/workflows/ci.yml`). Tests added since then bring the suite to 102 (22 more backend, 1 more gateway), all passing in GitHub Actions on 2026-12-27. |
 
 ### About the latency tail
 
